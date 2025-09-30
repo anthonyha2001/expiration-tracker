@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expiration Date Tracker</title>
+    <style>
+        :root {
+            --primary-color: #007bff;
+            --light-gray: #f8f9fa;
+            --dark-gray: #343a40;
+            --danger-color: #dc3545;
+            --warning-color: #ffc107;
+            --success-color: #28a745;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: var(--light-gray);
+            color: var(--dark-gray);
+            margin: 0;
+            padding: 15px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            text-align: center;
+            color: var(--primary-color);
+        }
+        #reader {
+            width: 100%;
+            max-width: 500px;
+            margin: 20px auto;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="text"], input[type="date"] {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        button {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #fff;
+            background-color: var(--primary-color);
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        #export-csv-btn {
+            background-color: var(--success-color);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background-color: var(--light-gray);
+        }
+        .delete-btn {
+            background-color: var(--danger-color);
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        /* Status colors for table rows */
+        .status-expired {
+            background-color: #ffdddd; /* Light red */
+        }
+        .status-expiring-soon {
+            background-color: #fff3cd; /* Light yellow */
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>📦 Expiration Tracker</h1>
+
+        <div id="reader"></div>
+
+        <div class="form-group">
+            <label for="barcode-result">Barcode</label>
+            <input type="text" id="barcode-result" placeholder="Scan or type barcode">
+        </div>
+        <div class="form-group">
+            <label for="expiry-date">Expiration Date</label>
+            <input type="date" id="expiry-date">
+        </div>
+        <button id="add-product-btn">Add Product</button>
+
+        <hr style="margin: 30px 0;">
+
+        <h2>Tracked Products</h2>
+        <button id="export-csv-btn">Export to CSV (for Excel)</button>
+        <table>
+            <thead>
+                <tr>
+                    <th>Barcode</th>
+                    <th>Expires</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="product-list">
+                </tbody>
+        </table>
+    </div>
+
+    <script src="https://unpkg.com/html5-qrcode/html5-qrcode.min.js"></script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // DOM Element References
+            const barcodeResultInput = document.getElementById('barcode-result');
+            const expiryDateInput = document.getElementById('expiry-date');
+            const addProductBtn = document.getElementById('add-product-btn');
+            const exportCsvBtn = document.getElementById('export-csv-btn');
+            const productListBody = document.getElementById('product-list');
+
+            // --- DATA HANDLING ---
+            // Load products from localStorage or initialize an empty array
+            let products = JSON.parse(localStorage.getItem('products')) || [];
+
+            // Function to save products to localStorage
+            const saveProducts = () => {
+                localStorage.setItem('products', JSON.stringify(products));
+            };
+
+            // --- UI RENDERING ---
+            const renderProducts = () => {
+                productListBody.innerHTML = ''; // Clear existing list
+                
+                // Sort by expiry date (soonest first)
+                const sortedProducts = [...products].sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+
+                if (sortedProducts.length === 0) {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `<td colspan="3" style="text-align:center;">No products added yet.</td>`;
+                    productListBody.appendChild(row);
+                    return;
+                }
+
+                sortedProducts.forEach((product, index) => {
+                    const row = document.createElement('tr');
+                    const expiryDate = new Date(product.expiry + 'T00:00:00'); // Ensure we compare dates only
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0); // Normalize today's date
+                    
+                    const timeDiff = expiryDate.getTime() - today.getTime();
+                    const dayDiff = Math.ceil(timeDiff / (1000 * 3600 * 24));
+
+                    // Apply status colors
+                    if (dayDiff < 0) {
+                        row.classList.add('status-expired');
+                    } else if (dayDiff <= 7) {
+                        row.classList.add('status-expiring-soon');
+                    }
+
+                    let dateString = expiryDate.toLocaleDateString();
+                    if (dayDiff < 0) {
+                        dateString += ` (Expired ${Math.abs(dayDiff)} days ago)`;
+                    } else if (dayDiff === 0) {
+                        dateString += ' (Expires today)';
+                    } else {
+                        dateString += ` (in ${dayDiff} days)`;
+                    }
+
+                    row.innerHTML = `
+                        <td>${product.barcode}</td>
+                        <td>${dateString}</td>
+                        <td><button class="delete-btn" data-barcode="${product.barcode}" data-expiry="${product.expiry}">Delete</button></td>
+                    `;
+                    productListBody.appendChild(row);
+                });
+            };
+
+            // --- EVENT LISTENERS ---
+            addProductBtn.addEventListener('click', () => {
+                const barcode = barcodeResultInput.value.trim();
+                const expiry = expiryDateInput.value;
+
+                if (!barcode || !expiry) {
+                    alert('Please provide a barcode and select an expiration date.');
+                    return;
+                }
+
+                // Add new product and save
+                products.push({ barcode, expiry });
+                saveProducts();
+                renderProducts();
+
+                // Clear inputs
+                barcodeResultInput.value = '';
+                expiryDateInput.value = '';
+            });
+
+            productListBody.addEventListener('click', (event) => {
+                if (event.target.classList.contains('delete-btn')) {
+                    const barcode = event.target.dataset.barcode;
+                    const expiry = event.target.dataset.expiry;
+                    
+                    // Filter out the product to be deleted
+                    products = products.filter(p => !(p.barcode === barcode && p.expiry === expiry));
+                    
+                    saveProducts();
+                    renderProducts();
+                }
+            });
+
+            exportCsvBtn.addEventListener('click', () => {
+                if (products.length === 0) {
+                    alert('No products to export.');
+                    return;
+                }
+
+                let csvContent = "data:text/csv;charset=utf-8,";
+                csvContent += "Barcode,ExpirationDate\r\n"; // CSV Header
+
+                products.forEach(product => {
+                    csvContent += `${product.barcode},${product.expiry}\r\n`;
+                });
+
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                link.setAttribute("download", "product_expiration_dates.csv");
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            });
+
+            // --- BARCODE SCANNER INITIALIZATION ---
+            const html5QrCode = new Html5Qrcode("reader");
+            const qrCodeSuccessCallback = (decodedText, decodedResult) => {
+                barcodeResultInput.value = decodedText;
+                console.log(`Scan result: ${decodedText}`, decodedResult);
+            };
+            const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+
+            // Request camera and start scanning
+            html5QrCode.start({ facingMode: "environment" }, config, qrCodeSuccessCallback)
+                .catch(err => {
+                    console.error("Unable to start scanning.", err);
+                    alert("Error: Could not start camera. Please grant camera permissions and refresh the page.");
+                });
+            
+            // Initial render on page load
+            renderProducts();
+        });
+    </script>
+</body>
+</html>
